@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3a2516">
+<meta name="robots" content="noindex">
+<title>Play feed</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#1b120c;--card:#2a1c13;--head:#3a2516;--on:#4a2f1c;--line:#35251a;--text:#f4e9dc;--dim:#bfa994;--me:#6fd98a;--opp:#9cc7f2;--bad:#ff8a80;--even:#f2d14b;--rim:#e8772e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.35 system-ui,Roboto,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:640px;margin:0 auto;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--rim);outline-offset:-2px}
+header{flex:none;display:flex;align-items:stretch;background:var(--head);border-bottom:2px solid var(--rim)}
+#who{flex:1;min-width:0;text-align:left;padding:8px 4px 8px 12px;min-height:54px}
+#who .vs{display:flex;gap:6px;align-items:baseline;font-weight:600;font-size:16px}
+#who .vs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#who .vs span.x{flex:none;color:var(--dim);font-weight:400}
+#full{flex:none;width:52px;font-size:20px;color:var(--dim)}
+.me{color:var(--me)}.opp{color:var(--opp)}.bad{color:var(--bad)}.even{color:var(--even)}
+.dim{color:var(--dim);font-size:13px}
+.bar{flex:none;display:flex;background:var(--card)}
+.bar button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 6px;color:var(--dim);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar button[aria-pressed=true]{background:var(--on);color:#fff3e6}
+#foot{border-top:1px solid var(--on)}
+#foot button{min-height:52px}
+#note{flex:none;background:#5a3a12;color:#ffe2b3;padding:7px 12px;font-size:13px}
+#main{flex:1;min-height:0;position:relative}
+#list{height:100%;overflow-y:auto;overscroll-behavior:contain}
+#fresh{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--rim);color:#241105;font-weight:600;padding:9px 16px;border-radius:20px}
+.p{padding:9px 12px;border-bottom:1px solid var(--line);border-left:5px solid #4cc46a}
+.p.o{border-left-color:#85b7eb}
+.p.new{animation:f 4s ease-out}
+.p.o.new{animation-name:fo}
+@keyframes f{from{background:#256238}to{background:transparent}}
+@keyframes fo{from{background:#274f74}to{background:transparent}}
+@media(prefers-reduced-motion:reduce){.p.new{animation-timing-function:step-end}}
+.w{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:10px}
+.nm{font-weight:600;font-size:17px}
+.tag{font-weight:600;margin-left:10px;white-space:nowrap}
+.r{padding:9px 10px;border-bottom:1px solid var(--line)}
+.r .nm{font-size:16px}
+.s{display:grid;grid-template-columns:1.25fr 1.25fr repeat(7,minmax(0,1fr));text-align:center;margin-top:4px;font-variant-numeric:tabular-nums}
+.s b{display:block;font-weight:600;font-size:15px}
+.s i{font-style:normal;font-size:11px;color:var(--dim)}
+.sum{background:var(--card)}
+.h{padding:12px 12px 6px;color:var(--dim);font-size:13px}
+.empty{padding:36px 24px;text-align:center}
+.empty p{margin:6px 0}
+#pick{position:fixed;inset:0;background:var(--bg);z-index:5;overflow-y:auto;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#pick>div{max-width:640px;margin:0 auto}
+#pick h1{font-size:19px;margin:0;padding:16px 14px 4px}
+#pick .t{display:flex;width:100%;min-height:54px;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:8px 14px;border-bottom:1px solid var(--line);font-size:16px}
+#pick .t[aria-current=true]{background:var(--on)}
+#pick .x{display:block;width:calc(100% - 28px);min-height:48px;margin:14px;border-radius:10px;background:var(--on);font-weight:600}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <button id="who" aria-label="Choose a manager"><div class="vs" id="vs">Loading…</div><div class="dim" id="live"></div></button>
+  <button id="full" aria-label="Full screen">⛶</button>
+</header>
+<div id="note" hidden></div>
+<nav class="bar" id="top"></nav>
+<div id="main"><div id="list"></div><button id="fresh" hidden></button></div>
+<nav class="bar" id="foot"><button data-v="feed">Feed</button><button data-v="line">Lineups</button></nav>
+<div id="pick" hidden></div>
+
+<script>
+"use strict";
+const DATA = "https://raw.githubusercontent.com/primez1/phone-feed/data/lineups.json";
+const SITE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/";
+const CORE = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/";
+const PLAY_EVERY = 5000, BOARD_EVERY = 30000, FULL_EVERY = 300000, LINEUP_EVERY = 300000, PAGE = 50;
+const CATS = ["FGM","FGA","FTM","FTA","3PT","PTS","REB","AST","ST","BLK","TO"];
+const BENCH = new Set(["BN","IL","IL+","NA",""]);
+const ABBR = {GSW:"GS",NOP:"NO",NYK:"NY",SAS:"SA",UTA:"UTAH",WAS:"WSH",PHO:"PHX",BRK:"BKN"};   // Yahoo/NBA -> ESPN
+const ALIAS = {"cam johnson":"cameron johnson","cam thomas":"cameron thomas","nic claxton":"nicolas claxton","herb jones":"herbert jones"};
+
+/* ---------- small helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const norm = s => {
+  const n = s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[.'’]/g,"").replace(/-/g," ")
+    .replace(/\s+(jr|sr|ii|iii|iv)$/,"").replace(/\s+/g," ").trim();
+  return ALIAS[n] || n;
+};
+const espn = t => ABBR[t] || t;
+const zero = () => Object.fromEntries(CATS.map(c => [c,0]));
+const nbaDay = () => new Intl.DateTimeFormat("en-CA",{timeZone:"America/Toronto",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(Date.now()-5*3600e3));
+const clockTime = d => new Date(d).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+async function getJSON(url){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+  try{
+    const r = await fetch(url, {cache:"no-store", signal:ctl.signal});
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+/* ---------- turning one ESPN play into stats ---------- */
+const pid = x => (/athletes\/(\d+)/.exec(x.athlete?.$ref || "") || [])[1];
+function credit(p){
+  const t = (p.type?.text || "").replace(/\s+/g," "), out = [];
+  const ft = /free throw/i.test(t);
+  (p.participants || []).forEach((x,i) => {
+    const id = pid(x), k = x.type;
+    if(!id) return;
+    if(ft){ if(k === "shooter") out.push([id, p.scoringPlay ? {FTA:1,FTM:1,PTS:1} : {FTA:1}, "ft"]); }
+    else if(k === "shooter" && p.shootingPlay){
+      if(p.scoringPlay){
+        const d = {FGA:1,FGM:1,PTS:p.scoreValue};
+        if(p.scoreValue === 3) d["3PT"] = 1;
+        out.push([id,d,"make"]);
+      } else if(!/heave/i.test(t)) out.push([id,{FGA:1},"miss"]);        // missed heaves don't count on the player
+    }
+    else if(k === "assister") out.push([id,{AST:1},"ast"]);
+    else if(k === "blocker") out.push([id,{BLK:1},"blk"]);
+    else if(k === "rebounder") out.push([id,{REB:1},"reb"]);
+    else if(k === "defender" && /turnover/i.test(t)) out.push([id,{ST:1},"stl"]);
+    else if((k === "offense" || (!k && i === 0)) && /turnover|travel/i.test(t)) out.push([id,{TO:1},"to"]);
+  });
+  return out;
+}
+function shot(p){
+  const s = ((p.type?.text || "") + " " + (p.text || "")).toLowerCase();
+  const ft = /(\d+)-foot/.exec(s), far = ft && +ft[1] > 4 ? ft[1] + "-ft " : "";
+  if(p.scoreValue === 3 || p.pointsAttempted === 3 || /three point/.test(s)) return far + "three";
+  if(/dunk/.test(s)) return "dunk";
+  if(/layup|finger roll/.test(s)) return "layup";
+  if(/tip shot|putback/.test(s)) return "tip-in";
+  if(/hook/.test(s)) return far + "hook";
+  return far + "jumper";
+}
+const an = s => (/^(8|11|18)-|^[aeiou]/.test(s) ? "an " : "a ") + s;
+function words(p, kind){
+  const t = (p.type?.text || "").replace(/\s+/g," ").toLowerCase(), x = (p.text || "").replace(/\s+/g," ");
+  switch(kind){
+    case "make": return "makes " + an(shot(p));
+    case "miss": return "misses " + an(shot(p));
+    case "ast": { const m = /^(.+?) makes /.exec(x); return "assists " + (m ? "on " + m[1] + "’s " : "on a ") + shot(p); }
+    case "blk": return "blocks " + an(shot(p));
+    case "stl": return "steals the ball";
+    case "reb": return (/offensive/.test(t) ? "offensive" : "defensive") + " rebound";
+    case "ft": { const m = /(\d of \d)/.exec(t); return (p.scoringPlay ? "makes" : "misses") + (/technical/.test(t) ? " technical" : "") + " free throw" + (m ? " " + m[1] : ""); }
+    case "to": { const w = t.replace(/turnover/g,"").replace(/out of bounds - /,"out of bounds, ").trim(); return "turnover" + (w ? ", " + w : ""); }
+  }
+  return x;
+}
+const TOT = {make:["PTS","pts"],miss:["FG"],ft:["PTS","pts"],ast:["AST","ast"],blk:["BLK","blk"],stl:["ST","stl"],reb:["REB","reb"],to:["TO","TO"]};
+
+/* ---------- state ---------- */
+let L = null, games = new Map(), athletes = new Map(), mine = store.get("myTeam"), view = null, tab = "feed";
+let filter = "both", misses = store.get("misses") === "1", seen = new Set(), firstDraw = true, lastOK = 0, failing = 0, boardLoaded = false;
+const forced = new URLSearchParams(location.search).get("date");          // ?date=2026-12-15 replays that night
+const day = () => forced || (L && L.date >= nbaDay() ? L.date : nbaDay());
+const label = n => { const t = L.teams[n]; return t.mgr ? `${t.name} (${t.mgr})` : t.name; };
+const short = n => /[a-z0-9]/i.test(L.teams[n].name) ? L.teams[n].name : label(n);      // emoji-only names get the manager too
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,"");
+const rival = n => { const p = L.pairs.find(p => p.includes(+n)); return p && String(p[0] === +n ? p[1] : p[0]); };
+const starters = n => n ? L.teams[n].players.filter(p => !BENCH.has(p.s)) : [];
+const gameOf = t => [...games.values()].find(g => g.home === espn(t) || g.away === espn(t));
+
+/* ---------- loading ---------- */
+async function loadLineups(){
+  L = await getJSON(DATA + "?t=" + Math.floor(Date.now()/60000));
+  L.at = Date.now();
+}
+async function loadBoard(){
+  const j = await getJSON(SITE + "scoreboard?dates=" + day().replace(/-/g,""));
+  const ids = new Set();
+  for(const e of j.events || []){
+    const c = e.competitions[0], h = c.competitors.find(x => x.homeAway === "home"), a = c.competitors.find(x => x.homeAway === "away");
+    const g = games.get(e.id) || {id:e.id, plays:new Map(), n:0, full:0, names:0};
+    Object.assign(g, {home:h.team.abbreviation, away:a.team.abbreviation, hs:h.score, as:a.score, date:e.date,
+      state:e.status.type.state, detail:e.status.type.shortDetail, off:/postpon|cancel/i.test(e.status.type.name || "")});
+    if(g.state !== "pre" && !g.off && g.n === 0) g.full = 0;
+    games.set(e.id, g); ids.add(e.id);
+  }
+  for(const id of games.keys()) if(!ids.has(id)) games.delete(id);
+  boardLoaded = true; boardAt = Date.now();
+}
+async function loadNames(g){
+  g.names = Date.now();
+  const j = await getJSON(SITE + "summary?event=" + g.id);
+  for(const t of j.boxscore?.players || []) for(const a of t.statistics?.[0]?.athletes || [])
+    athletes.set(String(a.athlete.id), {key:norm(a.athlete.displayName), t:t.team.abbreviation, dnp:a.didNotPlay && g.state === "post"});
+}
+async function loadPlays(g, now){
+  const base = CORE + g.id + "/competitions/" + g.id + "/plays";
+  const put = j => { for(const p of j.items || []) g.plays.set(p.id, p); g.n = j.count || g.n; };
+  if(now - g.full > FULL_EVERY){
+    const first = g.full === 0;
+    const j = await getJSON(base + "?limit=1000");
+    g.plays.clear(); put(j); g.full = now; g.done = g.state === "post";
+    if(first || !g.names) await loadNames(g).catch(() => { g.names = 0; });
+    return;
+  }
+  let page = Math.max(1, Math.ceil((g.n + 1)/PAGE) - (g.n % PAGE < 3 && g.n > PAGE ? 1 : 0));
+  for(let i = 0; i < 4; i++, page++){
+    const j = await getJSON(`${base}?limit=${PAGE}&page=${page}`);
+    put(j);
+    if(page >= (j.pageCount || 1)) break;
+  }
+  if(now - g.names > 120000 && [...g.plays.values()].some(p => (p.participants || []).some(x => pid(x) && !athletes.has(pid(x))))) await loadNames(g).catch(() => {});
+}
+function wanted(){
+  const ts = new Set([...starters(view), ...starters(rival(view))].map(p => espn(p.t)));
+  return [...games.values()].filter(g => g.state !== "pre" && !g.off && (ts.has(g.home) || ts.has(g.away)));
+}
+
+/* ---------- working out the feed ---------- */
+function compute(){
+  const side = new Map(), opp = rival(view);                              // athlete key|team -> who he plays for
+  for(const [n,w] of [[view,0],[opp,1]]) if(n) for(const p of L.teams[n].players) side.set(norm(p.n) + "|" + espn(p.t), {w, p, on:!BENCH.has(p.s)});
+  const diff = {a:{...L.teams[view].week}, b:opp ? {...L.teams[opp].week} : zero()};
+  if(L.date !== day()){ diff.a = zero(); diff.b = zero(); }
+  const sums = new Map(), feed = [], all = [];
+  for(const g of wanted()) for(const p of g.plays.values()) if(p.valid !== false) all.push([g,p]);
+  all.sort((x,y) => (x[1].wallclock || "").localeCompare(y[1].wallclock || "") || x[1].sequenceNumber - y[1].sequenceNumber);
+  for(const [g,p] of all) for(const [id,d,kind] of credit(p)){
+    const a = athletes.get(id), s = a && side.get(a.key + "|" + a.t);
+    if(!s) continue;
+    const key = a.key + "|" + a.t, sum = sums.get(key) || zero();
+    for(const c in d) sum[c] += d[c];
+    sums.set(key, sum);
+    if(!s.on) continue;
+    const m = s.w ? diff.b : diff.a;
+    for(const c in d) m[c] += d[c];
+    const tags = [];
+    for(const c of ["3PT","PTS","REB","AST","ST","BLK","TO"]) if(d[c]){ const v = diff.a[c]-diff.b[c]; tags.push([c + " " + (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v), c === "TO" ? -v : v]); }
+    const pct = kind === "miss" ? ["FG%","FGM","FGA"] : kind === "ft" ? ["FT%","FTM","FTA"] : null;
+    if(pct && diff.a[pct[2]] && diff.b[pct[2]]){
+      const v = diff.a[pct[1]]/diff.a[pct[2]] - diff.b[pct[1]]/diff.b[pct[2]], r = Math.round(v*1000);
+      tags.push([`${pct[0]} ${r > 0 ? "+" : r < 0 ? "−" : ""}.${String(Math.abs(r)).padStart(3,"0")}`, r]);
+    }
+    const T = TOT[kind], now = kind === "miss" ? `${sum.FGM}/${sum.FGA} FG` : `${sum[T[0]]} ${T[1]}`;
+    const q = p.period?.number || 0, per = q > 4 ? (q > 5 ? q-4 : "") + "OT" : "Q" + q;
+    feed.push({id:p.id + kind + id, w:s.w, name:s.p.n, kind, missed:kind === "miss" || (kind === "ft" && !p.scoringPlay),
+      words:words(p,kind), where:`${a.t} ${per} ${p.clock?.displayValue || ""}`, now, tags});
+  }
+  return {feed:feed.reverse(), sums};
+}
+
+/* ---------- drawing ---------- */
+function head(){
+  const o = rival(view);
+  $("vs").innerHTML = `<span class="me">${esc(short(view))}</span><span class="x">vs</span><span class="opp">${o ? esc(short(o)) : "no opponent"}</span><span class="x">▾</span>`;
+  $("foot").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === tab));
+  const bs = tab === "feed"
+    ? [["both","Both"],["mine","Mine"],["theirs","Theirs"],["miss","Misses"]].map(([k,t]) => [k,t,k === "miss" ? misses : filter === k])
+    : [["a",short(view),side === "a"],["b",o ? short(o) : "—",side === "b"]];
+  $("top").innerHTML = bs.map(([k,t,on]) => `<button data-k="${k}" aria-pressed="${!!on}">${esc(t)}</button>`).join("");
+}
+let side = "a", boardAt = 0, sig = "";
+function status(){
+  if(!L || !view) return;
+  const live = wanted().filter(g => g.state === "in").length, ago = Math.max(0, Math.round((Date.now()-lastOK)/1000));
+  $("live").textContent = !boardLoaded ? "Loading games…" : failing ? "Reconnecting…" : live ? `Live · ${live} game${live > 1 ? "s" : ""} · checked ${ago}s ago`
+    : `Week ${L.wk} · no live games for this matchup`;
+  const up = new Date(L.updated), old = Date.now()-up > 3*3600e3, note = $("note");
+  let msg = "";
+  if(forced) msg = `Replay of ${forced} with the current lineups. Category tags cover that night only.`;
+  else if(L.date !== nbaDay()) msg = `Lineups are from ${L.date}. Today’s haven’t been read yet.`;
+  else if(old && live) msg = `Lineups last read at ${clockTime(up)}.`;
+  note.hidden = !msg; note.textContent = msg;
+}
+function draw(){
+  if(!L || !view) return;
+  head(); status();
+  const {feed,sums} = compute(), list = $("list");
+  if(tab === "feed"){
+    const rows = feed.filter(f => (filter === "both" || f.w === (filter === "theirs" ? 1 : 0)) && (misses || !f.missed)).slice(0,200);
+    const s = "f" + view + filter + misses + rows.length + (rows[0]?.id || "") + rows.map(r => r.now + r.words + r.tags).join() + (rows.length ? "" : empty());
+    if(s === sig) return;
+    const fresh = firstDraw ? [] : rows.filter(r => !seen.has(r.id));
+    const top = list.scrollTop, h = list.scrollHeight;
+    list.innerHTML = rows.length ? rows.map(f => `<div class="p${f.w ? " o" : ""}${!firstDraw && !seen.has(f.id) ? " new" : ""}"><div class="w"><span class="nm ${f.w ? "opp" : "me"}">${esc(f.name)}</span><span class="dim">${esc(f.where)}</span></div><div>${esc(f.words)}</div><div class="w"><span class="dim">${esc(f.now)} tonight</span><span>${f.tags.map(([t,v]) => `<span class="tag ${v > 0 ? "me" : v < 0 ? "bad" : "even"}">${esc(t)}</span>`).join("")}</span></div></div>`).join("") : empty();
+    if(top > 60 && sig[0] === "f" && fresh.length){
+      list.scrollTop = top + list.scrollHeight - h;
+      newCount += fresh.length; $("fresh").textContent = `${newCount} new play${newCount > 1 ? "s" : ""} ↑`; $("fresh").hidden = false;
+    }
+    feed.forEach(f => seen.add(f.id)); if(boardLoaded) firstDraw = false;
+    sig = s;
+  } else {
+    const n = side === "a" ? view : rival(view), ps = n ? L.teams[n].players : [], on = ps.filter(p => !BENCH.has(p.s)), off = ps.filter(p => BENCH.has(p.s));
+    const total = zero();
+    const row = p => {
+      const st = sums.get(norm(p.n) + "|" + espn(p.t)), g = gameOf(p.t);
+      if(st && !BENCH.has(p.s)) for(const c of CATS) total[c] += st[c];
+      const playing = g && g.state !== "pre" && !g.off && (st || !BENCH.has(p.s));
+      return `<div class="r"><div class="w"><span class="nm">${esc(p.n)}${p.inj ? ` <span class="bad" style="font-size:13px">${esc(p.inj)}</span>` : ""}</span><span class="dim">${esc(p.s)} · ${esc(where(p,g))}</span></div>${playing ? line(st || zero()) : ""}</div>`;
+    };
+    const a = on.map(row).join(""), top = list.scrollTop;
+    const html = `<div class="r sum"><div class="nm">Tonight’s total</div>${line(total)}</div>${a}<div class="h">Bench (doesn’t count)</div>${off.map(row).join("")}<div class="h">Lineups read from Yahoo at ${esc(clockTime(L.updated))}</div>`;
+    const s = "l" + side + view + html;
+    if(s !== sig){ const keep = sig.startsWith("l" + side + view); list.innerHTML = html; list.scrollTop = keep ? top : 0; sig = s; }
+  }
+}
+let newCount = 0;
+const line = s => `<div class="s">${[[`${s.FGM}/${s.FGA}`,"FG"],[`${s.FTM}/${s.FTA}`,"FT"],...["3PT","PTS","REB","AST","ST","BLK","TO"].map(c => [s[c],c])].map(([v,k]) => `<span><b>${v}</b><i>${k}</i></span>`).join("")}</div>`;
+function where(p,g){
+  if(!boardLoaded) return p.t;
+  if(!g) return "no game";
+  if(g.off) return "postponed";
+  const me = espn(p.t), home = g.home === me, them = home ? g.away : g.home;
+  if(g.state === "pre") return `${me} ${home ? "vs" : "@"} ${them} ${clockTime(g.date)}`;
+  return `${me} ${home ? g.hs : g.as}, ${them} ${home ? g.as : g.hs} · ${g.state === "post" ? "final" : g.detail}`;
+}
+function empty(){
+  if(!boardLoaded) return `<div class="empty dim">Loading games…</div>`;
+  if(wanted().length) return `<div class="empty"><p>No plays yet.</p><p class="dim">They’ll show up here as they happen.</p></div>`;
+  const ps = [...starters(view).map(p => [p,0]), ...starters(rival(view)).map(p => [p,1])].map(([p,w]) => [p,w,gameOf(p.t)]).filter(x => x[2] && !x[2].off);
+  if(!ps.length) return `<div class="empty"><p>No games tonight for this matchup.</p></div>`;
+  const first = ps.reduce((m,x) => x[2].date < m ? x[2].date : m, ps[0][2].date);
+  return `<div class="empty"><p>First tip-off at ${esc(clockTime(first))}</p><p class="dim">Plays show up here as they happen. ${ps.filter(x => !x[1]).length} starters play for ${esc(short(view))}, ${ps.filter(x => x[1]).length} for the opponent.</p></div>`;
+}
+
+/* ---------- choosing a manager ---------- */
+function openPicker(){
+  const order = Object.keys(L.teams).sort((a,b) => (b === mine) - (a === mine) || a - b);
+  $("pick").innerHTML = `<div><h1>${mine ? "Choose a manager" : "Which team is yours?"}</h1>${order.map(n => `<button class="t" data-n="${n}" aria-current="${n === view}"><span>${esc(label(n))}</span><span class="dim">${n === mine ? "My team" : ""}</span></button>`).join("")}
+    ${mine && view !== mine ? `<button class="x" id="makeMine">Make ${esc(label(view))} my team</button>` : ""}${view ? `<button class="x" id="closePick">Back</button>` : ""}</div>`;
+  $("pick").hidden = false; $("pick").scrollTop = 0;
+}
+function show(n){
+  if(!mine){ mine = n; store.set("myTeam", n); }
+  view = n; sig = ""; firstDraw = true; newCount = 0; $("fresh").hidden = true; $("pick").hidden = true; side = "a"; $("list").scrollTop = 0;
+  try{ history.replaceState(null, "", "#" + (slug(L.teams[n].mgr) || n)); }catch{}
+  draw(); tick(true);
+}
+$("pick").onclick = e => {
+  const b = e.target.closest("button"); if(!b) return;
+  if(b.id === "closePick") $("pick").hidden = true;
+  else if(b.id === "makeMine"){ mine = view; store.set("myTeam", view); $("pick").hidden = true; }
+  else show(b.dataset.n);
+};
+$("who").onclick = () => L && openPicker();
+$("top").onclick = e => {
+  const k = e.target.closest("button")?.dataset.k; if(!k) return;
+  if(k === "a" || k === "b") side = k;
+  else if(k === "miss"){ misses = !misses; store.set("misses", misses ? "1" : "0"); }
+  else filter = k;
+  sig = ""; firstDraw = true; $("list").scrollTop = 0; $("fresh").hidden = true; newCount = 0; draw();
+};
+$("foot").onclick = e => { const v = e.target.closest("button")?.dataset.v; if(!v) return; tab = v; sig = ""; firstDraw = true; $("fresh").hidden = true; newCount = 0; $("list").scrollTop = 0; draw(); };
+$("fresh").onclick = () => { $("list").scrollTop = 0; };
+$("list").onscroll = () => { if($("list").scrollTop < 30){ $("fresh").hidden = true; newCount = 0; } };
+$("full").onclick = () => { const r = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); r?.catch?.(() => {}); };
+if(!document.documentElement.requestFullscreen) $("full").hidden = true;
+addEventListener("hashchange", () => { const n = fromHash(); if(n && n !== view) show(n); });
+const fromHash = () => { const h = slug(decodeURIComponent(location.hash.slice(1))); return h && Object.keys(L.teams).find(n => n === h || slug(L.teams[n].mgr) === h); };
+
+/* ---------- the loop: only runs while the page is on screen ---------- */
+let busy = false, next = 0;
+async function tick(now){
+  if(document.hidden || busy || !view || (!now && Date.now() < next)) return;
+  busy = true;
+  const t = Date.now(), v = view;
+  try{
+    if(t - L.at > LINEUP_EVERY) await loadLineups().catch(() => { L.at = t - LINEUP_EVERY + 60000; });
+    if(t - boardAt > BOARD_EVERY || !boardLoaded) await loadBoard();
+    const list = wanted().filter(g => g.state === "in" || !g.done);
+    const res = await Promise.allSettled(list.map(g => loadPlays(g,t)));
+    if(list.length && res.every(r => r.status === "rejected")) throw res[0].reason;
+    failing = 0; lastOK = Date.now();
+  }catch(e){ failing++; }
+  next = Date.now() + (failing ? Math.min(60000, PLAY_EVERY * 2 ** failing) : PLAY_EVERY);
+  busy = false;
+  draw();
+  if(v !== view) tick(true);
+}
+let lock = null;
+async function awake(){ try{ if(!document.hidden && "wakeLock" in navigator) lock = await navigator.wakeLock.request("screen"); }catch{} }
+document.addEventListener("visibilitychange", () => { if(!document.hidden){ awake(); boardAt = 0; next = 0; tick(true); } });
+document.addEventListener("click", () => { if(!lock || lock.released) awake(); });
+setInterval(() => { status(); tick(); }, 1000);
+
+(async function start(){
+  for(let wait = 3000;; wait = Math.min(60000, wait*2)){
+    try{ await loadLineups(); break; }
+    catch(e){ $("vs").textContent = "Play feed"; $("live").textContent = "Couldn’t load the lineups. Trying again…"; await new Promise(r => setTimeout(r, wait)); }
+  }
+  awake();
+  if(mine && !L.teams[mine]) mine = null;
+  const n = fromHash() || mine;
+  if(n) show(n); else { $("vs").textContent = "Play feed"; openPicker(); }
+})();
+</script>
+</body>
+</html>
