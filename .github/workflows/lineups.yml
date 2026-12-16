@@ -1,0 +1,36 @@
+name: Update lineups
+on:
+  workflow_dispatch:
+  schedule:
+    # UTC: 8 am Toronto, then every 30 min from about 11 am to 11 pm
+    - cron: "7 13 * * *"
+    - cron: "7,37 16-23 * * *"
+    - cron: "7,37 0-3 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: lineups
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the last saved lineups
+        run: |
+          git fetch --depth=1 origin data && git show FETCH_HEAD:lineups.json > prev.json || echo "none yet"
+      - name: Read Yahoo
+        run: python3 -u update_lineups.py
+        env:
+          YAHOO_CLIENT_ID: ${{ secrets.YAHOO_CLIENT_ID }}
+          YAHOO_CLIENT_SECRET: ${{ secrets.YAHOO_CLIENT_SECRET }}
+          YAHOO_REFRESH_TOKEN: ${{ secrets.YAHOO_REFRESH_TOKEN }}
+      - name: Save them to the data branch
+        run: |
+          git config user.name "lineup job"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -q --orphan data-new
+          git rm -rfq --cached .
+          git add -f lineups.json
+          git commit -qm "Lineups"
+          git push -qf origin data-new:data
