@@ -20,7 +20,7 @@ header{flex:none;display:flex;align-items:stretch;background:var(--head);border-
 #who{flex:1;min-width:0;text-align:left;padding:8px 4px 8px 12px;min-height:54px}
 #who .vs{display:flex;gap:6px;align-items:baseline;font-weight:600;font-size:16px}
 #who .vs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-#who .vs span.x{flex:none;color:var(--dim);font-weight:400}
+#who .vs span.x{flex:none;color:var(--dim);font-weight:400}#who #score{color:var(--text);font-weight:700}
 #full{flex:none;width:52px;font-size:20px;color:var(--dim)}
 .me{color:var(--me)}.opp{color:var(--opp)}.bad{color:var(--bad)}.even{color:var(--even)}
 .dim{color:var(--dim);font-size:13px}
@@ -29,6 +29,14 @@ header{flex:none;display:flex;align-items:stretch;background:var(--head);border-
 .bar button[aria-pressed=true]{background:var(--on);color:#fff3e6}
 #foot{border-top:1px solid var(--on)}
 #foot button{min-height:52px}
+#cats{flex:none;width:100%;text-align:center;background:var(--bg);border-bottom:1px solid var(--on);font-variant-numeric:tabular-nums}
+#cats .g{display:grid;grid-template-columns:1.35fr 1.35fr repeat(7,minmax(0,1fr));padding:5px 4px 6px}
+#cats b{display:block;font-weight:600;font-size:clamp(12px,3.6vw,15px);letter-spacing:-.02em}
+#cats i{font-style:normal;font-size:11px;color:var(--dim)}
+#cats .b{display:grid;grid-template-columns:1fr 64px 1fr;padding:5px 14px;border-top:1px solid var(--line);font-size:15px;align-items:baseline}
+#cats .b span:first-child{text-align:right}#cats .b span:last-child{text-align:left}
+#cats .b .win{font-weight:700}
+#cats .b small{font-weight:400;color:var(--dim);font-size:12px;margin:0 6px}
 #note{flex:none;background:#5a3a12;color:#ffe2b3;padding:7px 12px;font-size:13px}
 #main{flex:1;min-height:0;position:relative}
 #list{height:100%;overflow-y:auto;overscroll-behavior:contain}
@@ -66,6 +74,7 @@ header{flex:none;display:flex;align-items:stretch;background:var(--head);border-
   <button id="who" aria-label="Choose a manager"><div class="vs" id="vs">Loading…</div><div class="dim" id="live"></div></button>
   <button id="full" aria-label="Full screen">⛶</button>
 </header>
+<button id="cats" aria-label="Category totals" aria-expanded="false" hidden></button>
 <div id="note" hidden></div>
 <nav class="bar" id="top"></nav>
 <div id="main"><div id="list"></div><button id="fresh" hidden></button></div>
@@ -246,20 +255,43 @@ function compute(){
     feed.push({id:p.id + kind + id, w:s.w, name:s.p.n, kind, missed:kind === "miss" || (kind === "ft" && !p.scoringPlay),
       words:words(p,kind), where:`${a.t} ${per} ${p.clock?.displayValue || ""}`, now, tags});
   }
-  return {feed:feed.reverse(), sums};
+  return {feed:feed.reverse(), sums, week:diff};
+}
+
+/* ---------- the 9 categories, week so far + tonight's live plays ---------- */
+let open9 = false;
+function cats(w){
+  const el = $("cats"), ok = L.date === day() && rival(view);
+  el.hidden = !ok; if(!ok) return "";
+  const pc = (t,m,a) => t[a] ? t[m]/t[a] : null, f3 = v => v === null ? "–" : v >= 1 ? "1.000" : v.toFixed(3).slice(1);
+  let W = 0, X = 0, T = 0;
+  const rows = [["FG%","FGM","FGA"],["FT%","FTM","FTA"],["3PT"],["PTS"],["REB"],["AST"],["ST"],["BLK"],["TO"]].map(([c,m,a]) => {
+    const x = m ? pc(w.a,m,a) : w.a[c], y = m ? pc(w.b,m,a) : w.b[c];
+    const d = m ? Math.round(((x ?? 0)-(y ?? 0))*1000) : x-y, win = (x === null || y === null) && m ? 0 : c === "TO" ? -d : d;
+    win > 0 ? W++ : win < 0 ? X++ : T++;
+    const sign = d > 0 ? "+" : d < 0 ? "−" : "", size = Math.abs(d);
+    return {c, win, gap:m ? (size ? sign + "." + String(size).padStart(3,"0") : "0") : sign + size,
+      a:m ? `<small>${w.a[m]}/${w.a[a]}</small>${f3(x)}` : x, b:m ? `${f3(y)}<small>${w.b[m]}/${w.b[a]}</small>` : y};
+  });
+  const col = v => v > 0 ? "me" : v < 0 ? "bad" : "even";
+  el.setAttribute("aria-expanded", open9);
+  const html = `<div class="g">${rows.map(r => `<span><i>${r.c}</i><b class="${col(r.win)}">${r.gap}</b></span>`).join("")}</div>` + (open9 ? rows.map(r =>
+    `<div class="b"><span class="${r.win > 0 ? "win me" : ""}">${r.a}</span><span class="dim">${r.c}</span><span class="${r.win < 0 ? "win opp" : ""}">${r.b}</span></div>`).join("") : "");
+  if(el.dataset.h !== html){ el.innerHTML = html; el.dataset.h = html; }
+  return `${W}–${X}–${T}`;
 }
 
 /* ---------- drawing ---------- */
 function head(){
   const o = rival(view);
-  $("vs").innerHTML = `<span class="me">${esc(short(view))}</span><span class="x">vs</span><span class="opp">${o ? esc(short(o)) : "no opponent"}</span><span class="x">▾</span>`;
+  $("vs").innerHTML = `<span class="me">${esc(short(view))}</span><span class="x" id="score">${esc(score || "vs")}</span><span class="opp">${o ? esc(short(o)) : "no opponent"}</span><span class="x">▾</span>`;
   $("foot").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === tab));
   const bs = tab === "feed"
     ? [["both","Both"],["mine","Mine"],["theirs","Theirs"],["miss","Misses"]].map(([k,t]) => [k,t,k === "miss" ? misses : filter === k])
     : [["a",short(view),side === "a"],["b",o ? short(o) : "—",side === "b"]];
   $("top").innerHTML = bs.map(([k,t,on]) => `<button data-k="${k}" aria-pressed="${!!on}">${esc(t)}</button>`).join("");
 }
-let side = "a", boardAt = 0, sig = "";
+let score = "", side = "a", boardAt = 0, sig = "";
 function status(){
   if(!L || !view) return;
   const live = wanted().filter(g => g.state === "in").length, ago = Math.max(0, Math.round((Date.now()-lastOK)/1000));
@@ -274,8 +306,8 @@ function status(){
 }
 function draw(){
   if(!L || !view) return;
-  head(); status();
-  const {feed,sums} = compute(), list = $("list");
+  const {feed,sums,week} = compute(), list = $("list");
+  score = cats(week); head(); status();
   if(tab === "feed"){
     const rows = feed.filter(f => (filter === "both" || f.w === (filter === "theirs" ? 1 : 0)) && (misses || !f.missed)).slice(0,200);
     const s = "f" + view + filter + misses + rows.length + (rows[0]?.id || "") + rows.map(r => r.now + r.words + r.tags).join() + (rows.length ? "" : empty());
@@ -342,6 +374,7 @@ $("pick").onclick = e => {
   else if(b.id === "makeMine"){ mine = view; store.set("myTeam", view); $("pick").hidden = true; }
   else show(b.dataset.n);
 };
+$("cats").onclick = () => { open9 = !open9; draw(); };
 $("who").onclick = () => L && openPicker();
 $("top").onclick = e => {
   const k = e.target.closest("button")?.dataset.k; if(!k) return;
